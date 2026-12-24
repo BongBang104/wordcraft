@@ -84,10 +84,14 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     }
     // A whole-word replacement, else "wait..." → "wait…". Proofing decides what is English the
     // same way (#835); every English (en-GB, en-CA…) counts (#1281).
-    let english = s.doc.para_at(&f).is_none_or(|_| wordcraft_proof::ProofLang::from_tag(lang.as_deref()).is_english());
+    // A Vietnamese paragraph in a document still marked as English isn't English either.
+    let vietnamese = is_vi(lang.as_deref()) || wordcraft_proof::vi::looks_vietnamese(before);
+    let english = !vietnamese && s.doc.para_at(&f).is_none_or(|_| wordcraft_proof::ProofLang::from_tag(lang.as_deref()).is_english());
     // A rejected pronoun is kept at this occurrence only, including at the start of a sentence.
     let keep_i = AutoCap::take_backspaced_pronoun(&mut s.autocap, english, &word, &f, start);
-    let found = if ac.replace_text && !keep_i { ac.replacement_in(&word, english) } else { None };
+    // "ngày 1/2" is a date, not a half.
+    let date = FRACTION_DATES.contains(&word.as_str()) && follows_date_word(body.get(..start).unwrap_or(""));
+    let found = if ac.replace_text && !keep_i && !date { ac.replacement_in(&word, english) } else { None };
     let (from, rep) = match found {
         Some(r) => (start, Some(r)),
         None if ac.replace_text && word.len() > 3 && word.ends_with("...") => (start + word.len() - 3, Some("…".to_string())),
@@ -237,7 +241,9 @@ pub(crate) fn lower_char(c: char, turkic: bool) -> String {
 }
 
 /// Built-in words that keep their two initial capitals (plurals of two-letter abbreviations).
-pub const INITIAL_CAPS_EXCEPTIONS: &[&str] = &["CDs", "IDs", "PCs", "TVs", "DJs", "GBs", "KBs", "MBs", "TBs", "VMs"];
+/// The Vietnamese ones are document type abbreviations (Nghị định 30/2020/NĐ-CP, Phụ lục III):
+/// tờ trình and chương trình, and Thủ tướng.
+pub const INITIAL_CAPS_EXCEPTIONS: &[&str] = &["CDs", "IDs", "PCs", "TVs", "DJs", "GBs", "KBs", "MBs", "TBs", "VMs", "TTr", "CTr", "TTg"];
 
 /// Words with a lowercase first letter and the rest in capitals that aren't cAPS LOCK slips.
 const CAPS_LOCK_EXCEPTIONS: &[&str] = &["iOS", "mRNA", "tRNA", "rRNA", "cDNA", "eSIM", "eSATA", "iSCSI", "vCPU"];
@@ -382,7 +388,22 @@ fn ordinal_suffix(word: &str) -> Option<usize> {
 pub(super) const NOT_SENTENCE_END: &[&str] = &[
     "e.g.", "i.e.", "etc.", "vs.", "cf.", "mr.", "mrs.", "ms.", "dr.", "st.", "no.", "approx.", "fig.", "p.", "pp.", "jr.", "sr.", "ca.", "inc.",
     "ltd.", "co.", "vol.", "a.m.", "p.m.",
+    // Vietnamese: vân vân, thành phố, thị xã, thị trấn, degrees and titles, trang, đồng chí.
+    "v.v.", "tp.", "tx.", "tt.", "ths.", "ts.", "pgs.", "gs.", "bs.", "ks.", "cn.", "nxb.", "tr.", "đ/c.",
 ];
+
+/// The fractions that are also dates in Vietnamese (1 February, 1 April, 3 April).
+const FRACTION_DATES: [&str; 3] = ["1/2", "1/4", "3/4"];
+
+fn is_vi(lang: Option<&str>) -> bool {
+    wordcraft_doc::collate::language(lang) == "vi"
+}
+
+/// Whether the Vietnamese text before a word ends with one that a date follows ("ngày", "đến").
+fn follows_date_word(before: &str) -> bool {
+    const WORDS: [&str; 12] = ["ngày", "từ", "đến", "tới", "hôm", "sáng", "trưa", "chiều", "tối", "đêm", "mùng", "mồng"];
+    before.split_whitespace().next_back().is_some_and(|w| WORDS.contains(&w.to_lowercase().as_str()))
+}
 
 /// Names of days, capitalised as you type (Capitalize names of days).
 const DAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];

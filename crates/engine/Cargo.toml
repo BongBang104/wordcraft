@@ -35,6 +35,8 @@ log = { workspace = true }
 chrono = { workspace = true }
 regex = { workspace = true }
 regex-automata = { workspace = true }
+# Composed and decomposed Vietnamese: Find what, Convert to Unicode (already in the graph).
+unicode-normalization = { workspace = true }
 image = { workspace = true }
 zeroize = { workspace = true }
 

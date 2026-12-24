@@ -306,6 +306,9 @@ fn dash_autoformat(s: &mut Session) -> Result<bool, CmdError> {
     } else if before.ends_with(' ')
         && let Some(i) = before.trim_end().rfind(" - ")
         && !before.trim_end()[i + 3..].contains(' ')
+        // Vietnamese writes a hyphen between spaces ("Độc lập - Tự do - Hạnh phúc", as Nghị định
+        // 30/2020/NĐ-CP prescribes), not a dash.
+        && !wordcraft_proof::vi::looks_vietnamese(before)
     {
         let p = s.doc.para_mut(f.story, &f.path)?;
         let props = p.props_at(i + 1).clone().without_symbol();

@@ -139,6 +139,39 @@ fn lit(c: char) -> String {
     escape(c.encode_utf8(&mut [0; 4]))
 }
 
+/// Whether `c` is a combining diacritical mark (the tones and letter marks of decomposed
+/// Vietnamese and European text).
+fn is_mark(c: char) -> bool {
+    ('\u{300}'..='\u{36F}').contains(&c)
+}
+
+/// A letter with its combining marks as a regex atom that finds the letter however the text
+/// spells it: composed (`ể`), fully decomposed (`e`, circumflex, hook) or with the letter composed
+/// and the tone apart (`ê`, hook), as different Vietnamese keyboards and macOS write it.
+fn letter(cluster: &[char]) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let exact: String = cluster.iter().collect();
+    let nfd: Vec<char> = exact.nfd().collect();
+    if nfd.len() < 2 || nfd.len() > 4 {
+        return cluster.iter().copied().map(lit).collect();
+    }
+    // The marks that make another letter of the alphabet; the rest are tones.
+    let makes_letter = |c: char| matches!(c, '\u{302}' | '\u{306}' | '\u{31B}');
+    let (base, tones): (Vec<char>, Vec<char>) = nfd.iter().copied().partition(|c| !is_mark(*c) || makes_letter(*c));
+    let base: String = base.into_iter().nfc().collect();
+    let half: String = base.chars().chain(tones).collect();
+    let mut forms = vec![exact.nfc().collect::<String>()];
+    for form in [nfd.into_iter().collect::<String>(), half, exact] {
+        if !forms.contains(&form) {
+            forms.push(form);
+        }
+    }
+    if let [one] = forms.as_slice() {
+        return escape(one);
+    }
+    format!("(?:{})", forms.iter().map(|f| escape(f)).collect::<Vec<_>>().join("|"))
+}
+
 /// Translate Word's Find what text.
 pub fn compile(query: &str, o: &Opts) -> Result<Compiled, String> {
     if query.chars().count() > MAX_PATTERN {
@@ -205,7 +238,14 @@ fn special(query: &str, o: &Opts) -> (String, bool) {
         atoms.push(match c {
             '\'' => "['‘’]".into(),
             '"' => "[\"“”]".into(),
-            _ => lit(c),
+            PARA_MARK => lit(c),
+            _ => {
+                let from = i - 1;
+                while chars.get(i).is_some_and(|m| is_mark(*m)) {
+                    i += 1;
+                }
+                letter(chars.get(from..i).unwrap_or(&[c]))
+            }
         });
     }
     let filler = match (o.ignore_punct, o.ignore_space) {
@@ -279,7 +319,8 @@ fn wildcards(query: &str) -> Result<(String, bool), String> {
                     out.push_str(r"\^");
                 }
             }
-            c => out.push_str(&lit(c)),
+            PARA_MARK => out.push_str(&lit(c)),
+            c => out.push_str(&letter(&[c])),
         }
     }
     Ok((out, spans))

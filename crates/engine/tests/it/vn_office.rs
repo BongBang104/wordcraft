@@ -128,6 +128,37 @@ fn numbers_in_plain_text_cells_go_to_the_right() {
     assert!([align(0, 0), align(0, 1), align(1, 0), align(2, 0)].iter().all(|a| *a != Some(Align::Right)));
 }
 
+#[test]
+fn find_reads_every_spelling_of_a_vietnamese_letter() {
+    // Composed, decomposed, and the letter composed with its tone apart.
+    let mut s = new();
+    run(&mut s, "document.setText", json!({"text": "kiểm, kie\u{302}\u{309}m, kiê\u{309}m, kiem; mệt, me\u{323}\u{302}t"}));
+    for q in ["kiểm", "kie\u{302}\u{309}m", "kiê\u{309}m", "KIỂM"] {
+        assert_eq!(run(&mut s, "edit.find", json!({"text": q}))["count"], json!(3), "{q:?}");
+    }
+    assert_eq!(run(&mut s, "edit.find", json!({"text": "mệ?", "wildcards": true}))["count"], json!(2));
+    assert_eq!(run(&mut s, "edit.replaceAll", json!({"text": "kiểm", "with": "soát"}))["replaced"], json!(3));
+    assert!(text(&s).starts_with("soát, soát, soát, kiem"), "{}", text(&s));
+}
+
+#[test]
+fn autocorrect_leaves_vietnamese_abbreviations_and_hyphens() {
+    for lang in ["vi-VN", "en-US"] {
+        for (t, want) in [
+            ("Theo TTr số 5 ", "Theo TTr số 5 "),
+            ("Theo CTr công tác ", "Theo CTr công tác "),
+            ("Đến ngày 1/2 ", "Đến ngày 1/2 "),
+            ("Đề nghị, v.v. và các ", "Đề nghị, v.v. và các "),
+            ("Độc lập - Tự do - Hạnh phúc ", "Độc lập - Tự do - Hạnh phúc "),
+            ("Quy định tại điểm i ", "Quy định tại điểm i "),
+        ] {
+            assert_eq!(typed(lang, t), want, "{lang}");
+        }
+    }
+    // English keeps its corrections.
+    assert_eq!(typed("en-US", "He - and i - ate 1/2 "), "He – and I – ate ½ ");
+}
+
 /// Where each line of the body starts and ends on the first page: (path, left, right, top).
 fn lines(s: &mut Session) -> Vec<(Vec<u32>, f32, f32, f32)> {
     let l = s.layout();
