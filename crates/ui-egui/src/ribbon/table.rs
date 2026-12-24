@@ -355,5 +355,14 @@ pub(super) fn table_layout(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             Button::command(CommandRef::new("table.toText")).label(tl!("Convert to Text").to_string()).icon(IconId::new("toText")).show(ui);
             Button::command(CommandRef::new("table.formula")).label(tl!("Formula").to_string()).icon(crate::icons::spec("formula")).show(ui);
         });
+        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+            Button::command(CommandRef::new("table.totals")).label("Dòng tổng cộng".to_string()).icon(crate::icons::spec("formula")).show(ui);
+            // A list of names: the caret's column, its first row being the header.
+            let column = app.session.sel.focus.path.cell().map_or(0, |(_, _, c)| c);
+            Button::command(CommandRef::with_params("table.sort", serde_json::json!({"column": column, "header": true, "givenName": true})))
+                .label("Xếp theo tên".to_string())
+                .icon(crate::icons::spec("sort"))
+                .show(ui);
+        });
     });
 }

@@ -397,13 +397,19 @@ fn works_without_document(page: &str) -> bool {
 }
 
 /// The built-in templates in gallery order: display label and the `file.new` template id.
-const TEMPLATES: [(&str, &str); 6] = [
+const TEMPLATES: [(&str, &str); 12] = [
     ("Blank document", "blank"),
     ("Văn bản hành chính (NĐ 30/2020)", "nd30"),
     ("Studio handbook", "sample"),
     ("Letter", "letter"),
     ("Résumé", "resume"),
     ("Report", "report"),
+    ("Công văn (NĐ 30/2020)", "nd30.congVan"),
+    ("Quyết định (NĐ 30/2020)", "nd30.quyetDinh"),
+    ("Tờ trình (NĐ 30/2020)", "nd30.toTrinh"),
+    ("Báo cáo (NĐ 30/2020)", "nd30.baoCao"),
+    ("Biên bản (NĐ 30/2020)", "nd30.bienBan"),
+    ("Kế hoạch (NĐ 30/2020)", "nd30.keHoach"),
 ];
 
 /// How many templates Home shows before "More templates" (the rest are on New).

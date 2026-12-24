@@ -63,6 +63,9 @@ pub(super) fn margins_items(ui: &mut Ui, app: &mut WordApp) {
             .label(format!("Thể thức NĐ 30/2020 (cỡ chữ {size})"))
             .show(ui);
     }
+    MenuItem::command(CommandRef::with_params("layout.applyNd30", json!({"size": 14, "pageNumbers": true})))
+        .label("Thể thức NĐ 30/2020, đánh số trang".to_string())
+        .show(ui);
 }
 
 pub(super) fn orientation_items(ui: &mut Ui, app: &mut WordApp) {

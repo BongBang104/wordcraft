@@ -242,6 +242,7 @@ pub(super) fn insert(row: &mut RibbonRow<'_>, app: &mut WordApp) {
                         MenuItem::command(CommandRef::with_params("insert.quickParts", json!({"insert": name}))).label(name).show(ui);
                     }
                     MenuItem::command(CommandRef::with_params("ui.dialog", json!({"name": "field"}))).label(crate::tl!("Field…")).show(ui);
+                    vietnamese_items(ui);
                 },
             );
             menu_button(
@@ -288,6 +289,25 @@ pub(super) fn insert(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             },
         );
     });
+}
+
+/// Vietnamese office documents: the blocks of Nghị định 30/2020/NĐ-CP, an amount in words, and old
+/// fonts to Unicode.
+fn vietnamese_items(ui: &mut Ui) {
+    Divider::horizontal().show(ui);
+    for (label, id, params) in [
+        ("Phần đầu văn bản: Quốc hiệu, tên cơ quan (NĐ 30)", "insert.nd30Header", json!({})),
+        ("Phần đầu công văn (NĐ 30)", "insert.nd30Header", json!({"kind": "congVan"})),
+        ("Nơi nhận và chữ ký (NĐ 30)", "insert.nd30Signature", json!({})),
+        ("Nơi nhận và chữ ký: KT. cấp trưởng", "insert.nd30Signature", json!({"authority": "KT"})),
+        ("Nơi nhận và chữ ký: TL. cấp trưởng", "insert.nd30Signature", json!({"authority": "TL"})),
+        ("Nơi nhận và chữ ký: TUQ. cấp trưởng", "insert.nd30Signature", json!({"authority": "TUQ"})),
+        ("Nơi nhận và chữ ký: TM. tập thể", "insert.nd30Signature", json!({"authority": "TM"})),
+        ("Đọc số thành chữ", "insert.amountInWords", json!({})),
+        ("Chuyển mã TCVN3, VNI về Unicode", "tools.toUnicode", json!({})),
+    ] {
+        MenuItem::command(CommandRef::with_params(id, params)).label(label.to_string()).show(ui);
+    }
 }
 
 /// The characters the grid offers after the recent ones, with their Unicode names (UnicodeData.txt). No Unicode-names
