@@ -159,6 +159,31 @@ fn autocorrect_leaves_vietnamese_abbreviations_and_hyphens() {
     assert_eq!(typed("en-US", "He - and i - ate 1/2 "), "He – and I – ate ½ ");
 }
 
+#[test]
+fn vietnamese_tables_add_up_and_sort_in_a_document_marked_english() {
+    let mut s = new();
+    s.set_editing_language(Some("en-US"));
+    run(&mut s, "edit.paste", json!({"text": "Tên\tTiền\nVũ An\t1.250.000\nTrần Ứng\t2.500,5\nLê Ân\t300\nĐỗ Bình\t1.000"}));
+    caret_in(&mut s, 4, 1);
+    run(&mut s, "table.insertRowBelow", json!({}));
+    caret_in(&mut s, 5, 1);
+    let r = run(&mut s, "table.formula", json!({"formula": "=SUM(ABOVE) \\# \"#.##0,0\""}));
+    assert_eq!(r["result"], json!("1.253.800,5"));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "table.deleteRow", json!({}));
+    let column = |s: &Session, c: usize| {
+        let (_, t) = table(s);
+        (1..t.rows.len()).map(|r| first_para(&t, r, c).text).collect::<Vec<_>>()
+    };
+    caret_in(&mut s, 1, 0);
+    run(&mut s, "table.sort", json!({"column": 1, "header": true}));
+    assert_eq!(column(&s, 1), ["300", "1.000", "2.500,5", "1.250.000"]);
+    run(&mut s, "table.sort", json!({"column": 0, "header": true}));
+    assert_eq!(column(&s, 0), ["Đỗ Bình", "Lê Ân", "Trần Ứng", "Vũ An"]);
+    run(&mut s, "table.sort", json!({"column": 0, "header": true, "givenName": true}));
+    assert_eq!(column(&s, 0), ["Vũ An", "Lê Ân", "Đỗ Bình", "Trần Ứng"]);
+}
+
 /// Where each line of the body starts and ends on the first page: (path, left, right, top).
 fn lines(s: &mut Session) -> Vec<(Vec<u32>, f32, f32, f32)> {
     let l = s.layout();

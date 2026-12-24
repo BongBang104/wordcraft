@@ -1,5 +1,5 @@
 use super::lists::touch_all;
-use super::{Block, CmdError, CmdResult, NumRef, ParaProps, Pos, Session, SortKey, Value, p, sel_result, sort_key};
+use super::{Block, CmdError, CmdResult, NumRef, ParaProps, Pos, Session, SortKey, Value, p, sel_result};
 use std::sync::Arc;
 use wordcraft_doc::InlineObject;
 
@@ -204,6 +204,7 @@ pub(super) fn sort(s: &mut Session, v: &Value) -> CmdResult {
         i1 -= 1;
     }
     let lang = s.doc.para(a.story, &a.path).and_then(|p| crate::cmd::para_lang(&s.doc, p)).or_else(|| crate::cmd::default_lang(s));
+    let given = p::bool(v, "givenName").unwrap_or(false);
     let bl = s.doc.container_mut(a.story, &a.path)?;
     let Some(slice) = bl.get_mut(i0..=i1) else { return Err(CmdError::Failed("bad range".into())) };
     if slice.iter().any(|b| !matches!(**b, Block::Para(_))) {
@@ -244,8 +245,11 @@ pub(super) fn sort(s: &mut Session, v: &Value) -> CmdResult {
     } else {
         None
     };
-    let mut keyed: Vec<_> =
-        slice.iter().map(|b| (natural_key(&b.as_para().map(|p| p.plain_text()).unwrap_or_default(), lang.as_deref()), b.clone())).collect();
+    let texts: Vec<String> = slice.iter().map(|b| b.as_para().map(|p| p.plain_text()).unwrap_or_default()).collect();
+    // Vietnamese text in a document still marked as another language sorts as Vietnamese.
+    let vietnamese = texts.iter().any(|t| wordcraft_proof::vi::looks_vietnamese(t));
+    let lang = if vietnamese { Some("vi-VN".to_string()) } else { lang };
+    let mut keyed: Vec<_> = texts.iter().map(|t| natural_key(t, lang.as_deref(), given)).zip(slice.iter().cloned()).collect();
     keyed.sort_by(|(x, _), (y, _)| {
         let o = natural_cmp(x, y);
         if desc { o.reverse() } else { o }
@@ -264,14 +268,14 @@ pub(super) fn sort(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// A paragraph's sort key: the number it starts with, then its text in its language's order.
-fn natural_key(text: &str, lang: Option<&str>) -> (Option<f64>, SortKey) {
+fn natural_key(text: &str, lang: Option<&str>, given: bool) -> (Option<f64>, (SortKey, SortKey)) {
     let num = text.trim().split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<f64>().ok());
-    (num, sort_key(text, lang))
+    (num, crate::cmd::name_key(text, lang, given))
 }
 
 /// Paragraphs starting with a number come first, in numeric order ("item 2" < "item 10" within
 /// the same number, by text); the rest follow in collation order. A total order.
-fn natural_cmp(a: &(Option<f64>, SortKey), b: &(Option<f64>, SortKey)) -> std::cmp::Ordering {
+fn natural_cmp<K: Ord>(a: &(Option<f64>, K), b: &(Option<f64>, K)) -> std::cmp::Ordering {
     let num = match (a.0, b.0) {
         (Some(x), Some(y)) => x.total_cmp(&y),
         (Some(_), None) => std::cmp::Ordering::Less,

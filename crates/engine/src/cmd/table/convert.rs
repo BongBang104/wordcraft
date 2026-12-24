@@ -2,7 +2,7 @@ use super::cells::{cell, cell_lang, cell_text, selected_cells, with_table};
 use super::layout::autofit;
 use super::{
     Block, CmdError, CmdResult, InlineObject, Paragraph, Path, Pos, Selection, Session, SortKey, StoryRef, Table, Value, json, p, para_block,
-    parse_number, sel_result, sort_key,
+    parse_number, sel_result,
 };
 use wordcraft_doc::props::VMerge;
 
@@ -28,13 +28,20 @@ pub(super) fn sort_table(s: &mut Session, v: &Value) -> CmdResult {
     let skip = usize::from(header.unwrap_or(t.rows.first().is_some_and(|r| r.props.header))).min(t.rows.len());
     let column = || t.rows.iter().skip(skip).map(|r| r.cells.get(col));
     let lang = column().flatten().find_map(|c| cell_lang(&s.doc, c)).or_else(|| crate::cmd::default_lang(s));
+    // Vietnamese numbers and names in a document still marked as English (`1.250.000`, `Ứng`).
+    let lang = crate::cmd::table_formula::numbers_lang(t, lang);
+    let point = wordcraft_doc::locale_number::decimal_separator(lang.as_deref()) == '.';
     // A total order (numbers, then text), so sorting never sees inconsistent comparisons.
-    let keys: Vec<(Option<f64>, SortKey)> = column()
+    let given = p::bool(v, "givenName").unwrap_or(false);
+    let keys: Vec<(Option<f64>, (SortKey, SortKey))> = column()
         .map(|c| {
             let text = c.map(cell_text).unwrap_or_default();
-            let num_lang = c.and_then(|c| cell_lang(&s.doc, c)).or_else(|| lang.clone());
+            let num_lang = c
+                .and_then(|c| cell_lang(&s.doc, c))
+                .filter(|l| point || wordcraft_doc::locale_number::decimal_separator(Some(l)) == ',')
+                .or_else(|| lang.clone());
             let num = parse_number(text.trim(), num_lang.as_deref()).filter(|x| x.is_finite());
-            (num, if num.is_some() { SortKey::default() } else { sort_key(text.trim(), lang.as_deref()) })
+            (num, if num.is_some() { Default::default() } else { crate::cmd::name_key(text.trim(), lang.as_deref(), given) })
         })
         .collect();
     with_table(s, move |t| {

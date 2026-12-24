@@ -849,6 +849,16 @@ pub fn para_lang(doc: &wordcraft_doc::Document, p: &wordcraft_doc::Paragraph) ->
     doc.styles.resolve_char(p.props.style.as_deref(), run).lang
 }
 
+/// A text's sort key. With `given`, a Vietnamese full name sorts by its last word (the given name),
+/// then by the family and middle names before it, as class and staff lists do.
+pub(crate) fn name_key(text: &str, lang: Option<&str>, given: bool) -> (wordcraft_doc::collate::SortKey, wordcraft_doc::collate::SortKey) {
+    use wordcraft_doc::collate::sort_key;
+    match text.trim().rsplit_once(char::is_whitespace).filter(|_| given) {
+        Some((rest, name)) => (sort_key(name, lang), sort_key(rest.trim_end(), lang)),
+        None => (sort_key(if given { text.trim() } else { text }, lang), Default::default()),
+    }
+}
+
 /// The document's default text language (`w:docDefaults`, the Normal style).
 pub fn doc_lang(doc: &wordcraft_doc::Document) -> Option<String> {
     doc.styles.resolve_char(None, &wordcraft_doc::CharProps::default()).lang

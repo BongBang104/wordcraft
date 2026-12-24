@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 /// The diacritic of a precomposed lowercase Latin letter: `(base letters, mark)`. Marks: 1 acute,
 /// 2 grave, 3 circumflex, 4 diaeresis, 5 tilde, 6 ring, 7 caron, 8 cedilla, 9 ogonek, 10 dot,
 /// 11 stroke, 12 breve, 13 macron, 14 double acute, 15 comma below, 16 ligature, 17 dotless,
-/// 18 eth.
+/// 18 eth, 19 horn.
 const DECOMP: &[(char, &str, u16)] = &[
     ('à', "a", 2),
     ('á', "a", 1),
@@ -109,6 +109,78 @@ const DECOMP: &[(char, &str, u16)] = &[
     ('ź', "z", 1),
     ('ż', "z", 10),
     ('ž', "z", 7),
+    ('ơ', "o", 19),
+    ('ư', "u", 19),
+];
+
+/// Vietnamese letters with a tone mark (U+1EA0–U+1EF9): `(composed, letter, tone mark)`. They
+/// collate as the letter followed by its tone, in every language: without this they sorted after `z`.
+const TONED: &[(char, char, char)] = &[
+    ('ả', 'a', '\u{309}'),
+    ('ạ', 'a', '\u{323}'),
+    ('ằ', 'ă', '\u{300}'),
+    ('ẳ', 'ă', '\u{309}'),
+    ('ẵ', 'ă', '\u{303}'),
+    ('ắ', 'ă', '\u{301}'),
+    ('ặ', 'ă', '\u{323}'),
+    ('ầ', 'â', '\u{300}'),
+    ('ẩ', 'â', '\u{309}'),
+    ('ẫ', 'â', '\u{303}'),
+    ('ấ', 'â', '\u{301}'),
+    ('ậ', 'â', '\u{323}'),
+    ('ẻ', 'e', '\u{309}'),
+    ('ẽ', 'e', '\u{303}'),
+    ('ẹ', 'e', '\u{323}'),
+    ('ề', 'ê', '\u{300}'),
+    ('ể', 'ê', '\u{309}'),
+    ('ễ', 'ê', '\u{303}'),
+    ('ế', 'ê', '\u{301}'),
+    ('ệ', 'ê', '\u{323}'),
+    ('ỉ', 'i', '\u{309}'),
+    ('ị', 'i', '\u{323}'),
+    ('ỏ', 'o', '\u{309}'),
+    ('ọ', 'o', '\u{323}'),
+    ('ồ', 'ô', '\u{300}'),
+    ('ổ', 'ô', '\u{309}'),
+    ('ỗ', 'ô', '\u{303}'),
+    ('ố', 'ô', '\u{301}'),
+    ('ộ', 'ô', '\u{323}'),
+    ('ờ', 'ơ', '\u{300}'),
+    ('ở', 'ơ', '\u{309}'),
+    ('ỡ', 'ơ', '\u{303}'),
+    ('ớ', 'ơ', '\u{301}'),
+    ('ợ', 'ơ', '\u{323}'),
+    ('ủ', 'u', '\u{309}'),
+    ('ụ', 'u', '\u{323}'),
+    ('ừ', 'ư', '\u{300}'),
+    ('ử', 'ư', '\u{309}'),
+    ('ữ', 'ư', '\u{303}'),
+    ('ứ', 'ư', '\u{301}'),
+    ('ự', 'ư', '\u{323}'),
+    ('ỳ', 'y', '\u{300}'),
+    ('ỷ', 'y', '\u{309}'),
+    ('ỹ', 'y', '\u{303}'),
+    ('ỵ', 'y', '\u{323}'),
+];
+
+/// The rest of the toned Vietnamese letters, which other languages have too: split in Vietnamese
+/// only, where the tone and not the letter's place decides.
+const TONED_VI: &[(char, char, char)] = &[
+    ('à', 'a', '\u{300}'),
+    ('ã', 'a', '\u{303}'),
+    ('á', 'a', '\u{301}'),
+    ('è', 'e', '\u{300}'),
+    ('é', 'e', '\u{301}'),
+    ('ì', 'i', '\u{300}'),
+    ('ĩ', 'i', '\u{303}'),
+    ('í', 'i', '\u{301}'),
+    ('ò', 'o', '\u{300}'),
+    ('õ', 'o', '\u{303}'),
+    ('ó', 'o', '\u{301}'),
+    ('ù', 'u', '\u{300}'),
+    ('ũ', 'u', '\u{303}'),
+    ('ú', 'u', '\u{301}'),
+    ('ý', 'y', '\u{301}'),
 ];
 
 /// A letter (or letter group) a language sorts as a letter of its own: right after `after`
@@ -159,6 +231,9 @@ const RO: &[Tailor] = &[t("ă", 'a', 1), t("â", 'a', 2), t("î", 'i', 1), t("ș
 const ET: &[Tailor] = &[t("š", 's', 1), t("z", 's', 2), t("ž", 's', 3), t("õ", 'w', 1), t("ä", 'w', 2), t("ö", 'w', 3), t("ü", 'w', 4)];
 const LT: &[Tailor] = &[t("č", 'c', 1), t("š", 's', 1), t("ž", 'z', 1)];
 const LV: &[Tailor] = &[t("č", 'c', 1), t("ģ", 'g', 1), t("ķ", 'k', 1), t("ļ", 'l', 1), t("ņ", 'n', 1), t("š", 's', 1), t("ž", 'z', 1)];
+// The seven letters of the Vietnamese alphabet that carry a mark of their own; the five tones are
+// secondary differences (see [`vietnamese_tone`]).
+const VI: &[Tailor] = &[t("ă", 'a', 1), t("â", 'a', 2), t("đ", 'd', 1), t("ê", 'e', 1), t("ô", 'o', 1), t("ơ", 'o', 2), t("ư", 'u', 1)];
 const IS: &[Tailor] = &[
     t("á", 'a', 1),
     t("ð", 'd', 1),
@@ -194,6 +269,7 @@ fn tailoring(lang: Option<&str>) -> &'static [Tailor] {
         "lt" => LT,
         "lv" => LV,
         "is" => IS,
+        "vi" => VI,
         "sl" => LT,
         _ => &[],
     }
@@ -282,6 +358,7 @@ const COMPOSE: &[(char, char, char)] = &[
     ('o', '\u{308}', 'ö'),
     ('o', '\u{30b}', 'ő'),
     ('o', '\u{30c}', 'ǒ'),
+    ('o', '\u{31b}', 'ơ'),
     ('o', '\u{328}', 'ǫ'),
     ('p', '\u{301}', 'ṕ'),
     ('p', '\u{307}', 'ṗ'),
@@ -310,6 +387,7 @@ const COMPOSE: &[(char, char, char)] = &[
     ('u', '\u{30a}', 'ů'),
     ('u', '\u{30b}', 'ű'),
     ('u', '\u{30c}', 'ǔ'),
+    ('u', '\u{31b}', 'ư'),
     ('u', '\u{328}', 'ų'),
     ('v', '\u{303}', 'ṽ'),
     ('w', '\u{300}', 'ẁ'),
@@ -336,10 +414,59 @@ const COMPOSE: &[(char, char, char)] = &[
     ('и', '\u{306}', 'й'),
 ];
 
+/// The rank of a Vietnamese tone mark: huyền, hỏi, ngã, sắc, nặng (after no tone), as Vietnamese
+/// dictionaries list them.
+fn vietnamese_tone(c: char) -> Option<u16> {
+    Some(match c {
+        '\u{300}' => 1,
+        '\u{309}' => 2,
+        '\u{303}' => 3,
+        '\u{301}' => 4,
+        '\u{323}' => 5,
+        _ => return None,
+    })
+}
+
+/// `s` lowercased and composed as far as the letter goes, each tone of a Vietnamese letter after
+/// it as a combining mark.
+fn lower_composed(s: &str, vietnamese: bool) -> String {
+    let composed = compose(s);
+    let toned = |c: char| {
+        let find = |table: &'static [(char, char, char)]| table.iter().find(|(x, _, _)| *x == c).map(|(_, l, m)| (*l, *m));
+        find(TONED).or_else(|| if vietnamese { find(TONED_VI) } else { None })
+    };
+    if !composed.chars().any(|c| toned(c).is_some()) {
+        return composed;
+    }
+    let mut out = String::with_capacity(composed.len());
+    for c in composed.chars() {
+        match toned(c) {
+            Some((letter, mark)) => out.extend([letter, mark]),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
 /// `s` lowercased, with each letter + combining mark that has a single-letter form composed.
-fn lower_composed(s: &str) -> String {
+fn compose(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
+    let mut chars = Vec::with_capacity(s.len());
     for c in s.to_lowercase().chars() {
+        // `ẹ` + circumflex is `ệ` too: take the tone off before the marks are put in order.
+        match TONED.iter().find(|(x, _, _)| *x == c) {
+            Some((_, letter, mark)) => chars.extend([*letter, *mark]),
+            None => chars.push(c),
+        }
+    }
+    // Canonical order puts the dot below before the circumflex, breve or horn's own marks
+    // (`e` + U+0323 + U+0302 is `ệ`): the mark that makes the letter goes first.
+    for i in 1..chars.len() {
+        if chars[i - 1] == '\u{323}' && matches!(chars[i], '\u{302}' | '\u{306}' | '\u{31b}') {
+            chars.swap(i - 1, i);
+        }
+    }
+    for c in chars {
         if let Some(prev) = out.chars().next_back()
             && let Some((_, _, composed)) = COMPOSE.iter().find(|(b, m, _)| *b == prev && *m == c)
         {
@@ -366,7 +493,7 @@ struct Elem<'a> {
 }
 
 /// The next collation element of `rest` (lowercase), and its length in bytes.
-fn next_elem<'a>(rest: &'a str, rules: &[Tailor]) -> Option<(Elem<'a>, usize)> {
+fn next_elem<'a>(rest: &'a str, rules: &[Tailor], vietnamese: bool) -> Option<(Elem<'a>, usize)> {
     if let Some(r) = rules.iter().filter(|r| rest.starts_with(r.seq)).max_by_key(|r| r.seq.len()) {
         let text = rest.get(..r.seq.len())?;
         return Some((Elem { primary: vec![weight(r.after, r.rank)], sec: r.sec, text, own: true }, r.seq.len()));
@@ -379,7 +506,9 @@ fn next_elem<'a>(rest: &'a str, rules: &[Tailor]) -> Option<(Elem<'a>, usize)> {
     }
     // A combining mark adds a secondary difference to the letter before it.
     if ('\u{300}'..='\u{36f}').contains(&c) {
-        return Some((Elem { primary: Vec::new(), sec: 32 + (c as u32 - 0x300) as u16, text, own: false }, n));
+        let tone = if vietnamese { vietnamese_tone(c) } else { None };
+        let sec = tone.unwrap_or(32 + (c as u32 - 0x300) as u16);
+        return Some((Elem { primary: Vec::new(), sec, text, own: false }, n));
     }
     Some((Elem { primary: vec![weight(c, 0)], sec: 0, text, own: false }, n))
 }
@@ -396,12 +525,13 @@ pub struct SortKey {
 /// The sort key of `s` for language `lang` (a BCP 47 tag such as `pl-PL`; `None` sorts like
 /// English).
 pub fn sort_key(s: &str, lang: Option<&str>) -> SortKey {
-    let text = lower_composed(s);
+    let vietnamese = language(lang) == "vi";
+    let text = lower_composed(s, vietnamese);
     let rules = tailoring(lang);
     let mut key = SortKey::default();
     let mut i = 0;
     while let Some(rest) = text.get(i..).filter(|r| !r.is_empty()) {
-        let Some((e, n)) = next_elem(rest, rules) else { break };
+        let Some((e, n)) = next_elem(rest, rules, vietnamese) else { break };
         i += n.max(1);
         if e.primary.is_empty() {
             if let Some(last) = key.secondary.last_mut() {
@@ -426,8 +556,9 @@ pub fn collate(a: &str, b: &str, lang: Option<&str>) -> Ordering {
 /// The index heading letter `s` files under in language `lang`: `Ł` for `Łódź` in Polish, `L`
 /// in English; `Ch` for `chata` in Czech; `A` for `Äpfel` in German, `Ä` in Swedish.
 pub fn heading_letter(s: &str, lang: Option<&str>) -> Option<String> {
-    let low = lower_composed(s.trim_start());
-    let (e, _) = next_elem(&low, tailoring(lang))?;
+    let vietnamese = language(lang) == "vi";
+    let low = lower_composed(s.trim_start(), vietnamese);
+    let (e, _) = next_elem(&low, tailoring(lang), vietnamese)?;
     let shown = if e.own || e.sec == 0 {
         e.text.to_string()
     } else {
@@ -533,9 +664,37 @@ mod tests {
     }
 
     #[test]
+    fn vietnamese_letters_and_tones() {
+        // a ă â … d đ e ê … o ô ơ … u ư, each a letter of its own.
+        assert_eq!(
+            sorted(&["ưu", "uy", "ơn", "ôn", "on", "êm", "em", "đi", "di", "ân", "ăn", "an", "zoom", "ế"], "vi-VN"),
+            ["an", "ăn", "ân", "di", "đi", "em", "ế", "êm", "on", "ôn", "ơn", "uy", "ưu", "zoom"]
+        );
+        // The tones: none, huyền, hỏi, ngã, sắc, nặng; they decide only between equal letters.
+        assert_eq!(sorted(&["mạ", "má", "mã", "mả", "mà", "ma"], "vi"), ["ma", "mà", "mả", "mã", "má", "mạ"]);
+        assert_eq!(
+            sorted(&["Trần", "Trân", "Lê", "Đỗ", "Dương", "Nguyễn", "Ứng", "Vũ"], "vi"),
+            ["Dương", "Đỗ", "Lê", "Nguyễn", "Trân", "Trần", "Ứng", "Vũ"]
+        );
+        // Composed, decomposed and half-composed text is the same text.
+        for x in ["e\u{302}\u{301}", "ê\u{301}"] {
+            assert_eq!(collate(x, "ế", Some("vi")), Ordering::Equal);
+        }
+        for x in ["e\u{323}\u{302}", "ê\u{323}", "ẹ\u{302}"] {
+            assert_eq!(collate(x, "ệ", Some("vi")), Ordering::Equal, "{x:?}");
+        }
+        assert_eq!(collate("u\u{31b}\u{301}ng", "ứng", Some("vi")), Ordering::Equal);
+        assert_eq!(heading_letter("Ấn", Some("vi")).as_deref(), Some("Â"));
+        assert_eq!(heading_letter("Ánh", Some("vi")).as_deref(), Some("A"));
+        // In another language they still sort by their base letter, not after z.
+        assert_eq!(sorted(&["zebra", "Ứng", "ẩn", "bạn"], "en-US"), ["ẩn", "bạn", "Ứng", "zebra"]);
+        assert_eq!(heading_letter("Ứng", Some("en")).as_deref(), Some("U"));
+    }
+
+    #[test]
     fn hostile_input_never_panics() {
-        for s in ["", "\u{301}", "a\u{301}\u{301}\u{301}", "dzs", "\u{10FFFF}", "ẞ", "İstanbul"] {
-            for l in [None, Some("hu"), Some(""), Some("-"), Some("tr-TR")] {
+        for s in ["", "\u{301}", "\u{323}\u{302}", "ệ\u{323}", "a\u{301}\u{301}\u{301}", "dzs", "\u{10FFFF}", "ẞ", "İstanbul"] {
+            for l in [None, Some("vi"), Some("hu"), Some(""), Some("-"), Some("tr-TR")] {
                 let _ = sort_key(s, l);
                 let _ = heading_letter(s, l);
             }

@@ -63,7 +63,8 @@ fn evaluate_with_bookmarks(
     if parser.pos != parser.toks.len() {
         return Err(syntax("unexpected text after the formula".into()));
     }
-    let here = Here { t, doc, default_lang, r, c, g: t.grid_col(r, c), visits: std::cell::Cell::new(0), bookmarks };
+    let here =
+        Here { t, doc, default_lang, r, c, g: t.grid_col(r, c), visits: std::cell::Cell::new(0), bookmarks, reads_vietnamese: OnceCell::new() };
     match eval(&expr, &here)? {
         Val::Num(x) => finite(x),
         Val::List(_) => Err(syntax("a range or ABOVE/LEFT/RIGHT/BELOW needs a function, such as SUM".into())),
@@ -104,29 +105,32 @@ pub(crate) fn evaluate_field_with_bookmarks(
 ) -> Result<String, CmdError> {
     let (formula, switch) = split_switch(instr);
     let value = evaluate_with_bookmarks(t, doc, default_lang, r, c, formula, bookmarks)?;
-    let text = match switch.and_then(picture_of) {
-        Some(picture) => format_picture(value, &picture),
-        None => {
-            let out_lang = doc
-                .and_then(|d| {
-                    t.rows.get(r).and_then(|row| row.cells.get(c)).and_then(|cl| {
+    let out_lang = || {
+        let lang = doc
+            .and_then(|d| {
+                t.rows.get(r).and_then(|row| row.cells.get(c)).and_then(|cl| {
+                    cl.blocks.iter().filter_map(|b| b.as_para()).find(|p| !p.plain_text().trim().is_empty()).and_then(|p| super::para_lang(d, p))
+                })
+            })
+            .or_else(|| {
+                doc.and_then(|d| {
+                    t.rows.iter().flat_map(|row| row.cells.iter()).take(100).find_map(|cl| {
                         cl.blocks.iter().filter_map(|b| b.as_para()).find(|p| !p.plain_text().trim().is_empty()).and_then(|p| super::para_lang(d, p))
                     })
                 })
-                .or_else(|| {
-                    doc.and_then(|d| {
-                        t.rows.iter().flat_map(|row| row.cells.iter()).take(100).find_map(|cl| {
-                            cl.blocks
-                                .iter()
-                                .filter_map(|b| b.as_para())
-                                .find(|p| !p.plain_text().trim().is_empty())
-                                .and_then(|p| super::para_lang(d, p))
-                        })
-                    })
-                })
-                .or_else(|| default_lang.map(str::to_string));
-            wordcraft_doc::locale_number::format_number(value, out_lang.as_deref())
+            })
+            .or_else(|| default_lang.map(str::to_string));
+        numbers_lang(t, lang)
+    };
+    let text = match switch.and_then(picture_of) {
+        Some(picture) => {
+            let comma = comma_picture(&picture).filter(|_| wordcraft_doc::locale_number::decimal_separator(out_lang().as_deref()) == ',');
+            match comma {
+                Some(point) => swap_marks(&format_picture(value, &point)),
+                None => format_picture(value, &picture),
+            }
         }
+        None => wordcraft_doc::locale_number::format_number(value, out_lang().as_deref()),
     };
     Ok(match switch {
         Some(switch) => format_switches(switch, value, text),
@@ -407,6 +411,77 @@ fn group_thousands(digits: &str) -> String {
         out.push(ch);
     }
     out
+}
+
+/// Most cells [`numbers_lang`] reads.
+const MAX_LANG_CELLS: usize = 2_000;
+
+/// The language the numbers of `t` are written in, given the language `lang` its text is marked
+/// with. A Vietnamese table is often in a document still marked as English, where `1.250.000`
+/// would not be a number and `1.250` would be one and a quarter: when the table's text is
+/// Vietnamese, or its numbers can only be read with a decimal comma (`1.250.000`, `1.234,5`) and
+/// none can only be read with a decimal point, they are read as Vietnamese.
+pub(crate) fn numbers_lang(t: &Table, lang: Option<String>) -> Option<String> {
+    if wordcraft_doc::locale_number::decimal_separator(lang.as_deref()) == ',' {
+        return lang;
+    }
+    let (mut vietnamese, mut comma, mut point) = (false, false, false);
+    for cell in t.rows.iter().flat_map(|r| &r.cells).take(MAX_LANG_CELLS) {
+        let text = super::table::cell_text(cell);
+        vietnamese = vietnamese || text.split_whitespace().take(50).any(wordcraft_proof::vi::is_vietnamese_word);
+        match decimal_mark(&text) {
+            Some(',') => comma = true,
+            Some(_) => point = true,
+            None => {}
+        }
+    }
+    if (vietnamese || comma) && !point { Some("vi-VN".into()) } else { lang }
+}
+
+/// The decimal mark a number can only be read with: `,` for `1.234,5` and `1.250.000`, `.` for
+/// `1,234.5` and `1,250,000`; `None` when it can be read either way or isn't a number.
+fn decimal_mark(text: &str) -> Option<char> {
+    let t: String = text.trim().trim_start_matches(['-', '(']).chars().take_while(|c| c.is_ascii_digit() || matches!(c, '.' | ',')).collect();
+    let (dots, commas) = (t.matches('.').count(), t.matches(',').count());
+    let reads = |lang: &str| wordcraft_doc::locale_number::parse_number(&t, Some(lang)).is_some();
+    match (dots, commas) {
+        (1.., 1) if t.rfind(',') > t.rfind('.') => reads("vi").then_some(','),
+        (1, 1..) if t.rfind('.') > t.rfind(',') => reads("en").then_some('.'),
+        (2.., 0) => reads("vi").then_some(','),
+        (0, 2..) => reads("en").then_some('.'),
+        _ => None,
+    }
+}
+
+/// A numeric picture written with a decimal comma (`#.##0`, `#.##0,00`), as a Vietnamese or German
+/// Word writes one, in the point form [`format_picture`] reads; `None` for one in that form.
+fn comma_picture(picture: &str) -> Option<String> {
+    let number: String = {
+        let from = picture.find(['#', '0'])?;
+        picture.get(from..)?.chars().take_while(|c| matches!(c, '#' | '0' | 'x' | '.' | ',')).collect()
+    };
+    let grouped = |s: &str| {
+        let mut parts = s.split('.');
+        let first = parts.next().unwrap_or("");
+        // `0.000` is three decimals; a group starts with an optional digit.
+        first.starts_with('#') && parts.next().is_some_and(|g| g.len() == 3) && parts.all(|g| g.len() == 3)
+    };
+    let comma = match number.split_once(',') {
+        None => grouped(&number),
+        Some((int, dec)) => !dec.contains(['.', ',']) && (grouped(int) || (!int.contains('.') && dec.len() != 3)),
+    };
+    comma.then(|| swap_marks(picture))
+}
+
+/// `text` with its points and commas swapped.
+fn swap_marks(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '.' => ',',
+            ',' => '.',
+            c => c,
+        })
+        .collect()
 }
 
 /// A cell's number as a formula or a sort key reads it: surrounding spaces, currency signs,
@@ -820,6 +895,9 @@ struct Here<'a> {
     /// Cells read so far in this evaluation (see [`MAX_CELL_VISITS`]).
     visits: std::cell::Cell<usize>,
     bookmarks: &'a FormulaBookmarks,
+    /// Whether numbers in cells marked with a decimal-point language are read as Vietnamese (see
+    /// [`numbers_lang`]).
+    reads_vietnamese: OnceCell<bool>,
 }
 
 impl Here<'_> {
@@ -834,7 +912,15 @@ impl Here<'_> {
         let para_lang = self.doc.and_then(|doc| {
             c.blocks.iter().filter_map(|b| b.as_para()).find(|p| !p.plain_text().trim().is_empty()).and_then(|p| super::para_lang(doc, p))
         });
-        para_lang.or_else(|| self.default_lang.map(str::to_string))
+        let lang = para_lang.or_else(|| self.default_lang.map(str::to_string));
+        if wordcraft_doc::locale_number::decimal_separator(lang.as_deref()) == ',' {
+            return lang;
+        }
+        // The same answer for every cell marked with a decimal point: worked out once.
+        match self.reads_vietnamese.get_or_init(|| numbers_lang(self.t, None).is_some()) {
+            true => Some("vi-VN".into()),
+            false => lang,
+        }
     }
 
     fn cell_number(&self, c: &Cell) -> Option<f64> {
