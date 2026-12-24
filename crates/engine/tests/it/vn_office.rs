@@ -184,6 +184,62 @@ fn vietnamese_tables_add_up_and_sort_in_a_document_marked_english() {
     assert_eq!(column(&s, 0), ["Vũ An", "Lê Ân", "Đỗ Bình", "Trần Ứng"]);
 }
 
+#[test]
+fn a_totals_row_sums_the_columns_of_numbers_only() {
+    let mut s = new();
+    s.set_editing_language(Some("vi-VN"));
+    run(&mut s, "edit.paste", json!({"text": "STT\tTên\tTiền\tHệ số\n1\tAn\t1.250.000\t1,5\n2\tBình\t2.000.000\t\n3\tCúc\t500.000\t2,25"}));
+    caret_in(&mut s, 1, 1);
+    let r = run(&mut s, "table.totals", json!({}));
+    let results: Vec<&str> = r["totals"].as_array().expect("totals").iter().filter_map(|t| t["result"].as_str()).collect();
+    assert_eq!(results, ["3.750.000", "3,75"]);
+    let (_, t) = table(&s);
+    assert_eq!(t.rows.len(), 5);
+    assert_eq!((first_para(&t, 4, 0).text.as_str(), t.rows[4].cells[0].span()), ("Tổng cộng", 2));
+    // The sums are fields, brought up to date like any formula.
+    assert!(matches!(first_para(&t, 4, 1).objects.first(), Some(InlineObject::Field { instr, .. }) if instr.contains("ABOVE")));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(table(&s).1.rows.len(), 4);
+    // Nothing to add up.
+    let mut s = new();
+    run(&mut s, "edit.paste", json!({"text": "a\tb\nc\td"}));
+    caret_in(&mut s, 0, 0);
+    assert!(s.run("table.totals", &json!({})).is_err());
+}
+
+#[test]
+fn an_amount_is_written_out_after_or_over_the_number() {
+    let words = "Một triệu hai trăm năm mươi nghìn đồng";
+    let mut s = new();
+    run(&mut s, "document.setText", json!({"text": "Tổng: 1.250.000 đồng."}));
+    s.sel = Selection { anchor: Pos::body(0, "Tổng: ".len()), focus: Pos::body(0, "Tổng: 1.250.000 đồng".len()) };
+    run(&mut s, "insert.amountInWords", json!({}));
+    assert_eq!(text(&s), format!("Tổng: 1.250.000 đồng (Bằng chữ: {words})."));
+    run(&mut s, "edit.undo", json!({}));
+    s.sel = Selection::caret(Pos::body(0, "Tổng: 1.250".len()));
+    run(&mut s, "insert.amountInWords", json!({"mode": "replace"}));
+    assert_eq!(text(&s), format!("Tổng: {words} đồng."));
+    for bad in [json!({"number": 1.5}), json!({"number": "abc"}), json!({"mode": "x"}), json!({"number": "9".repeat(500)})] {
+        assert!(s.run("insert.amountInWords", &bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn old_fonts_and_decomposed_text_become_unicode() {
+    let mut s = new();
+    run(&mut s, "document.setText", json!({"text": "Céng hßa\nñöôøng\nVie\u{323}\u{302}t"}));
+    for (i, font) in [(0, ".VnTime"), (1, "VNI-Times")] {
+        s.sel = Selection { anchor: Pos::body(i, 0), focus: s.doc.clamp(&Pos::body(i, 999)) };
+        run(&mut s, "format.font", json!({"name": font}));
+    }
+    let r = run(&mut s, "tools.toUnicode", json!({}));
+    assert_eq!(text(&s), "Cộng hòa\nđường\nViệt");
+    assert_eq!(r["fonts"], json!([".VnTime", "VNI-Times"]));
+    assert!(s.doc.body.iter().filter_map(|b| b.as_para()).take(2).all(|p| p.runs[0].props.font.as_deref() == Some("Times New Roman")));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(text(&s).starts_with("Céng"));
+}
+
 /// Where each line of the body starts and ends on the first page: (path, left, right, top).
 fn lines(s: &mut Session) -> Vec<(Vec<u32>, f32, f32, f32)> {
     let l = s.layout();

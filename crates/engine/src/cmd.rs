@@ -54,6 +54,7 @@ pub mod tools;
 pub mod user_templates;
 pub mod view;
 pub mod vn_format;
+pub mod vn_tools;
 pub mod wordart;
 
 use serde_json::{Value, json};
@@ -83,6 +84,7 @@ pub fn registry() -> Registry {
     v.extend(equation::specs());
     v.extend(page::specs());
     v.extend(vn_format::specs());
+    v.extend(vn_tools::specs());
     v.extend(table::specs());
     v.extend(table_style::specs());
     v.extend(table_draw::specs());
