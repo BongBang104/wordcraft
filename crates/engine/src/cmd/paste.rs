@@ -195,9 +195,9 @@ fn paste_special(s: &mut Session, v: &Value) -> CmdResult {
         "html" => {
             // Without an HTML flavour `src` is the text itself, which says nothing about its line feeds.
             let text = p::str(v, "html").and(p::str(v, "text"));
-            adopt(s, import_html(&src, text).map_err(|e| CmdError::Failed(format!("bad HTML: {e}")))?)
+            adopt_fitted(s, import_html(&src, text).map_err(|e| CmdError::Failed(format!("bad HTML: {e}")))?)
         }
-        _ => adopt(s, wordcraft_formats::rtf::import(src.as_bytes()).map_err(|e| CmdError::Failed(format!("bad RTF: {e}")))?),
+        _ => adopt_fitted(s, wordcraft_formats::rtf::import(src.as_bytes()).map_err(|e| CmdError::Failed(format!("bad RTF: {e}")))?),
     };
     insert_spaced(s, frag)?;
     let mut r = sel_result(s)?;
@@ -217,7 +217,16 @@ const BLOCKQUOTE_INDENT: f32 = 36.0;
 /// `text` is the plain text of the same copy: it tells the line breaks of the page from the line
 /// feeds of its source when the HTML came without the page's `white-space` (#6193).
 fn import_html(html: &str, text: Option<&str>) -> Result<Document, String> {
-    let fragment = wordcraft_formats::html::keep_text_breaks(html_fragment(html), text.unwrap_or_default());
+    let fragment = html_fragment(html);
+    // Loose rows, with the `<table>` they were in left out of the copy.
+    let table;
+    let fragment = if starts_inside_table(fragment) {
+        table = format!("<table>{fragment}</table>");
+        &table
+    } else {
+        fragment
+    };
+    let fragment = wordcraft_formats::html::keep_text_breaks(fragment, text.unwrap_or_default());
     let mut doc = wordcraft_formats::html::import(&fragment)?;
     let (left, right) = blockquote_margins(html);
     for b in &mut doc.body {
@@ -289,9 +298,61 @@ pub fn html_fragment(html: &str) -> &str {
     if let (Some(a), Some(b)) = (offset("StartFragment:"), offset("EndFragment:"))
         && let Some(frag) = html.get(a..b)
     {
-        return frag;
+        // Excel starts its fragment inside the table (`<table …><!--StartFragment--><col …>`) and
+        // keeps the cells' fonts, borders and fills in the head's style sheet: the fragment alone
+        // is loose cells. The whole page it wrote holds that table and nothing else.
+        let whole = html.find('<').and_then(|i| html.get(i..));
+        return whole.filter(|_| starts_inside_table(frag)).unwrap_or(frag);
     }
     html.find('<').and_then(|i| html.get(i..)).unwrap_or("")
+}
+
+/// Whether an HTML fragment starts with a part of a table (`<col>`, `<tr>`, `<td>`…) whose
+/// `<table>` tag lies before it.
+fn starts_inside_table(frag: &str) -> bool {
+    let mut rest = frag.trim_start();
+    while let Some(tail) = rest.strip_prefix("<!--") {
+        rest = tail.split_once("-->").map_or("", |(_, r)| r).trim_start();
+    }
+    let name: String = rest.strip_prefix('<').unwrap_or("").chars().take_while(char::is_ascii_alphabetic).collect::<String>().to_ascii_lowercase();
+    matches!(name.as_str(), "col" | "colgroup" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th")
+}
+
+/// Scale tables wider than `room` (points) down to it, every column by the same share, so a wide
+/// sheet copied from a spreadsheet stays on the page (#6190), and a table nested in a cell stays
+/// in its cell. Tables that fit keep their widths.
+fn fit_tables<'a>(blocks: impl Iterator<Item = &'a mut Block>, room: f32, depth: usize) {
+    if !room.is_finite() || room < 1.0 || depth > MAX_DEPTH {
+        return;
+    }
+    for b in blocks {
+        let Block::Table(t) = b else { continue };
+        let grid: f32 = t.grid.iter().copied().filter(|w| w.is_finite()).sum();
+        let width = t.props.width.filter(|w| w.is_finite()).unwrap_or(0.0).max(grid);
+        if width > room + 0.5 {
+            let k = room / width;
+            t.props.width = Some(room);
+            t.props.width_pct = None;
+            t.grid.iter_mut().for_each(|w| *w *= k);
+            for cell in t.rows.iter_mut().flat_map(|r| &mut r.cells) {
+                cell.props.width = cell.props.width.map(|w| w * k);
+                // Text that never wraps would push the columns out again.
+                cell.props.no_wrap = false;
+            }
+        }
+        let [_, left, _, right] = t.props.cell_margins.unwrap_or([0.0, 5.4, 0.0, 5.4]);
+        for r in 0..t.rows.len() {
+            for c in 0..t.rows.get(r).map_or(0, |row| row.cells.len()) {
+                let from = t.grid_col(r, c);
+                let Some(cell) = t.rows.get_mut(r).and_then(|row| row.cells.get_mut(c)) else { continue };
+                if !cell.blocks.iter().any(|b| matches!(&**b, Block::Table(_))) {
+                    continue;
+                }
+                let own: f32 = t.grid.iter().skip(from).take(cell.span()).sum();
+                fit_tables(cell.blocks.iter_mut().map(Arc::make_mut), own - left - right, depth + 1);
+            }
+        }
+    }
 }
 
 /// Whether an imported document has anything to paste: text, a table, or a picture it carries.
@@ -306,7 +367,7 @@ fn has_content(d: &Document) -> bool {
 /// fragment of this document. `None` when neither is given, either is larger than
 /// [`MAX_PASTE_BYTES`], or it holds nothing to paste (the caller pastes the text then).
 pub fn rich_fragment(s: &mut Session, v: &Value) -> Option<Fragment> {
-    rich_document(v).map(|doc| adopt(s, doc))
+    rich_document(v).map(|doc| adopt_fitted(s, doc))
 }
 
 fn rich_document(v: &Value) -> Option<Document> {
@@ -407,6 +468,21 @@ pub fn parse_tsv(text: &str) -> Option<Vec<Vec<String>>> {
     Some(rows)
 }
 
+/// Whether a spreadsheet cell's text is a number as it would show one (`1.250.000`, `-8,5`,
+/// `12%`), not a code such as `0123` or a date.
+fn looks_numeric(cell: &str) -> bool {
+    let t = cell.trim();
+    let t = t.strip_prefix(['-', '\u{2212}']).unwrap_or(t);
+    let t = t.strip_suffix('%').unwrap_or(t).trim_end();
+    let code = t.len() > 1 && t.starts_with('0') && t.as_bytes().get(1).is_some_and(u8::is_ascii_digit);
+    !code
+        && t.starts_with(|c: char| c.is_ascii_digit())
+        && t.ends_with(|c: char| c.is_ascii_digit())
+        && t.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+        && !t.contains("..")
+        && !t.contains(",,")
+}
+
 /// [`parse_tsv`]'s cells as an HTML table for the HTML import. Its `border` makes the import keep
 /// the Table Grid style, so the cells show a single-line grid as a table inserted here does.
 fn tsv_table_html(text: &str) -> Option<String> {
@@ -416,7 +492,8 @@ fn tsv_table_html(text: &str) -> Option<String> {
     for r in &rows {
         out.push_str("<tr>");
         for c in r {
-            out.push_str("<td>");
+            // Numbers sit at the right of a spreadsheet's cells.
+            out.push_str(if looks_numeric(c) { "<td align=\"right\">" } else { "<td>" });
             out.push_str(&esc(c));
             out.push_str("</td>");
         }
@@ -468,9 +545,11 @@ fn clipboard_content(s: &mut Session, v: &Value) -> Result<(Pasted, Arc<StyleShe
         let styles = s.clipboard_styles.as_ref().unwrap_or(&s.doc.styles).clone();
         return Ok((Pasted::Fragment(copied_fragment(s, f)?), styles));
     }
-    if let Some(doc) = rich_document(v) {
+    // A sheet wider than a table can be would lose its last columns: its text keeps them all.
+    let too_wide = p::str(v, "text").is_some_and(|t| t.lines().take(MAX_TSV_ROWS).any(|l| l.matches('\t').count() >= MAX_TSV_COLS));
+    if let Some(doc) = rich_document(v).filter(|d| !(too_wide && d.body.iter().any(|b| matches!(&**b, Block::Table(_))))) {
         let styles = doc.styles.clone();
-        return Ok((Pasted::Fragment(adopt(s, doc)), styles));
+        return Ok((Pasted::Fragment(adopt_fitted(s, doc)), styles));
     }
     let text = p::str(v, "text").map(|t| t.replace("\r\n", "\n"));
     // Cells copied from a spreadsheet reach a clipboard without HTML (Android's, or a program
@@ -486,7 +565,7 @@ fn clipboard_content(s: &mut Session, v: &Value) -> Result<(Pasted, Arc<StyleShe
             && has_content(&doc)
         {
             let styles = doc.styles.clone();
-            return Ok((Pasted::Fragment(adopt(s, doc)), styles));
+            return Ok((Pasted::Fragment(adopt_fitted(s, doc)), styles));
         }
     }
     match text {
@@ -980,6 +1059,23 @@ pub(crate) fn unlink_sections(blocks: &mut [Block]) {
             }
         });
     }
+}
+
+/// [`adopt`] for another program's copy: its tables fit the room where they go (see
+/// [`fit_tables`]) and, in a document whose Normal style indents first lines (the NĐ 30/2020
+/// format), their cells don't take that indent.
+fn adopt_fitted(s: &mut Session, src: Document) -> Fragment {
+    let mut frag = adopt(s, src);
+    if frag.blocks.iter().any(|b| matches!(b, Block::Table(_))) {
+        let room = s.room_at(&s.sel.ordered().0);
+        fit_tables(frag.blocks.iter_mut(), room, 0);
+        for b in &mut frag.blocks {
+            if let Block::Table(t) = b {
+                super::vn_format::plain_cells(&s.doc, t);
+            }
+        }
+    }
+    frag
 }
 
 /// Turn an imported document into a fragment of the session's document: bring over the media,

@@ -72,6 +72,62 @@ fn cf_html(page: &str) -> String {
     format!("{}{page}", header(a + n, b + n))
 }
 
+#[test]
+fn a_sheet_wider_than_the_page_is_pasted_to_fit_it() {
+    let mut s = new();
+    run(&mut s, "edit.paste", json!({"html": excel_page(), "text": "x"}));
+    let (_, t) = table(&s);
+    let room = s.doc.last_section.text_width();
+    assert!(width(&t) <= room + 1.0, "{} in {room}", width(&t));
+    // The columns keep their proportions, and the cells their widths' sums.
+    assert!((t.grid[1] / t.grid[0] - 300.0 / 48.0).abs() < 0.1, "{:?}", t.grid);
+    assert_eq!(t.rows[2].cells[0].span(), 2);
+    assert_eq!(first_para(&t, 1, 2).props.align, Some(Align::Right));
+}
+
+#[test]
+fn a_windows_clipboard_copy_of_cells_keeps_its_table_and_formats() {
+    let mut s = new();
+    run(&mut s, "edit.paste", json!({"html": cf_html(&excel_page()), "text": "x"}));
+    let (_, t) = table(&s);
+    assert_eq!((t.rows.len(), t.cols()), (3, 3));
+    assert_eq!(first_para(&t, 1, 1).text, "Nguyễn Văn Ứng");
+    let head = &t.rows[0].cells[0];
+    assert_eq!(head.props.shading, Some(Rgb(255, 255, 0)));
+    assert!(head.props.borders.is_some_and(|b| b.any_visible()));
+    assert_eq!(first_para(&t, 0, 0).runs[0].props.bold, Some(true));
+}
+
+#[test]
+fn a_nested_table_stays_inside_its_cell() {
+    let mut s = new();
+    let html = "<table border=1><tr><td><p>trên</p><table border=1><tr><td>một</td><td>hai</td></tr></table></td><td>phải</td></tr></table>";
+    run(&mut s, "edit.paste", json!({"html": html, "text": "x"}));
+    let (_, t) = table(&s);
+    let inner = t.rows[0].cells[0].blocks.iter().find_map(|b| b.as_table()).expect("nested");
+    assert!(width(inner) < t.grid[0], "{} in {}", width(inner), t.grid[0]);
+}
+
+#[test]
+fn a_sheet_with_more_columns_than_a_table_holds_loses_none() {
+    let cell = |c: usize| format!("c{c}x");
+    let tsv = (0..80).map(cell).collect::<Vec<_>>().join("\t");
+    let html = format!("<table><tr>{}</tr></table>", (0..80).map(|c| format!("<td>{}</td>", cell(c))).collect::<String>());
+    let mut s = new();
+    run(&mut s, "edit.paste", json!({"html": html, "text": tsv}));
+    assert!((0..80).all(|c| text(&s).contains(&cell(c))));
+}
+
+#[test]
+fn numbers_in_plain_text_cells_go_to_the_right() {
+    let mut s = new();
+    run(&mut s, "edit.paste", json!({"text": "Mã\tTiền\n0123\t1.250.000\n12/5\t-8,5"}));
+    let (_, t) = table(&s);
+    let align = |r, c| first_para(&t, r, c).props.align;
+    assert_eq!((align(1, 1), align(2, 1)), (Some(Align::Right), Some(Align::Right)));
+    assert!([align(0, 0), align(0, 1), align(1, 0), align(2, 0)].iter().all(|a| *a != Some(Align::Right)));
+}
+
 /// Where each line of the body starts and ends on the first page: (path, left, right, top).
 fn lines(s: &mut Session) -> Vec<(Vec<u32>, f32, f32, f32)> {
     let l = s.layout();
