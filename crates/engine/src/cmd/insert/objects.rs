@@ -88,6 +88,7 @@ pub(super) fn table(s: &mut Session, v: &Value) -> CmdResult {
         t.props.bidi_visual = true;
     }
     format_cell_marks(&mut t, &typing);
+    crate::cmd::vn_format::plain_cells(&s.doc, &mut t);
     let story = s.sel.focus.story;
     let path = insert_block_at_caret(s, Block::Table(t))?;
     let mut first = path.0.clone();

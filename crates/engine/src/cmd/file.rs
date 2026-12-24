@@ -88,7 +88,7 @@ fn rename(s: &mut Session, v: &Value) -> CmdResult {
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("file.rename", "Rename Document", "File › Info", rename).params(r#"{"name": string (document name; its extension is kept, so the name may be given with or without it)}"#).pure(),
-        CommandSpec::new("file.new", "New", "File", new).key("Mod+N").params(r#"{"template"?: "blank|nd30|sample|letter|resume|report"}"#).pure(),
+        CommandSpec::new("file.new", "New", "File", new).key("Mod+N").params(r#"{"template"?: "blank|nd30|nd30.congVan|nd30.quyetDinh|nd30.toTrinh|nd30.baoCao|nd30.bienBan|nd30.keHoach|sample|letter|resume|report"}"#).pure(),
         CommandSpec::new("file.open", "Open", "File", open)
             .key("Mod+O / Mod+F12 / Mod+Alt+F2")
             .params(r#"{"path": string, "data"?: base64 (the file's bytes; `path` then only names it), "password"?: string (for a password-protected Word or OpenDocument text file)}"#)
@@ -229,6 +229,10 @@ fn new(s: &mut Session, v: &Value) -> CmdResult {
         "resume" => crate::sample::resume(),
         "report" => crate::sample::report(),
         "nd30" => super::vn_format::nd30_document(),
+        id if id.starts_with("nd30.") => {
+            let kind = super::vn_format::Kind::parse(id).ok_or_else(|| CmdError::Params(format!("no template `{id}`")))?;
+            super::vn_format::document(kind)
+        }
         _ => s.normal_document(),
     };
     s.add_document(doc);

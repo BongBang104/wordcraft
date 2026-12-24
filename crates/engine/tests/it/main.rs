@@ -19,5 +19,6 @@ mod rtf_sections;
 #[cfg(not(target_arch = "wasm32"))]
 mod safe_save;
 mod three_column_headers;
+mod vn_office;
 
 mod ref_paragraph_numbers;
